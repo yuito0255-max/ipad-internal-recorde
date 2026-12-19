@@ -1,0 +1,30 @@
+name: InternalRecorder
+options:
+  bundleIdPrefix: com.yuito0255
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  InternalRecorder:
+    type: application
+    platform: iOS
+    sources: [App]
+    entitlements:
+      path: App/App.entitlements
+    settings:
+      base:
+        INFOPLIST_FILE: App/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.yuito0255.InternalRecorder
+    dependencies:
+      - target: BroadcastExtension
+
+  BroadcastExtension:
+    type: app-extension
+    platform: iOS
+    sources: [BroadcastExtension]
+    entitlements:
+      path: BroadcastExtension/Extension.entitlements
+    settings:
+      base:
+        INFOPLIST_FILE: BroadcastExtension/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.yuito0255.InternalRecorder.BroadcastExtension
