@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iPad Webレコーダー</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+    }
+    h1 { font-size: 1.3rem; margin: 0 0 8px; }
+    p.note { font-size: 0.85rem; color: #94a3b8; margin: 0 0 20px; }
+    .timer {
+      font-size: 2.4rem;
+      font-weight: bold;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      margin: 16px 0;
+    }
+    canvas {
+      width: 100%;
+      height: 70px;
+      background: #0f172a;
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+    .controls { display: flex; gap: 12px; }
+    button {
+      flex: 1;
+      padding: 14px;
+      font-size: 1rem;
+      font-weight: bold;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    #startBtn { background: #ef4444; color: white; }
+    #startBtn:disabled { background: #475569; opacity: 0.5; }
+    #stopBtn { background: #3b82f6; color: white; }
+    #stopBtn:disabled { background: #475569; opacity: 0.5; }
+    .list { margin-top: 24px; display: flex; flex-direction: column; gap: 12px; }
+    .item {
+      background: #0f172a;
+      padding: 12px;
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .item-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.9rem;
+    }
+    audio { width: 100%; height: 36px; }
+    a.dl {
+      background: #10b981;
+      color: #064e3b;
+      text-decoration: none;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-weight: bold;
+      font-size: 0.8rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>iPad Webレコーダー</h1>
+    <p class="note">※ Safariの仕様上、マイク入力の音声を録音・保存します。</p>
+    <div class="timer" id="timer">00:00</div>
+    <canvas id="visualizer"></canvas>
+    <div class="controls">
+      <button id="startBtn">● 録音開始</button>
+      <button id="stopBtn" disabled>■ 停止して保存</button>
+    </div>
+    <div class="list" id="recordings"></div>
+  </div>
+
+  <script>
+    let mediaRecorder;
+    let chunks = [];
+    let timerInterval;
+    let seconds = 0;
+    let audioCtx, analyser, source, animId;
+
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const timerEl = document.getElementById("timer");
+    const listEl = document.getElementById("recordings");
+    const canvas = document.getElementById("visualizer");
+    const ctx = canvas.getContext("2d");
+
+    function updateTimer() {
+      seconds++;
+      const m = String(Math.floor(seconds / 60)).padStart(2, "0");
+      const s = String(seconds % 60).padStart(2, "0");
+      timerEl.textContent = `${m}:${s}`;
+    }
+
+    function drawWave() {
+      animId = requestAnimationFrame(drawWave);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteTimeDomainData(data);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#38bdf8";
+      ctx.beginPath();
+      const slice = canvas.width / data.length;
+      let x = 0;
+      for (let i = 0; i < data.length; i++) {
+        const y = (data[i] / 128.0) * (canvas.height / 2);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        x += slice;
+      }
+      ctx.lineTo(canvas.width, canvas.height / 2);
+      ctx.stroke();
+    }
+
+    startBtn.onclick = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioCtx.createAnalyser();
+        source = audioCtx.createMediaStreamSource(stream);
+        source.connect(analyser);
+        drawWave();
+
+        const mimeType = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "audio/webm";
+        mediaRecorder = new MediaRecorder(stream, { mimeType });
+        chunks = [];
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) chunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = () => {
+          cancelAnimationFrame(animId);
+          stream.getTracks().forEach((t) => t.stop());
+          const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+          const blob = new Blob(chunks, { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          const now = new Date().toLocaleTimeString("ja-JP").replace(/:/g, "-");
+          const filename = `record_${now}.${ext}`;
+
+          const item = document.createElement("div");
+          item.className = "item";
+          item.innerHTML = `
+            <div class="item-header">
+              <span>${filename}</span>
+              <a class="dl" href="${url}" download="${filename}">保存</a>
+            </div>
+            <audio controls src="${url}"></audio>
+          `;
+          listEl.prepend(item);
+        };
+
+        mediaRecorder.start();
+        seconds = 0;
+        timerEl.textContent = "00:00";
+        timerInterval = setInterval(updateTimer, 1000);
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+      } catch (err) {
+        alert("マイクへのアクセスを許可してください: " + err.message);
+      }
+    };
+
+    stopBtn.onclick = () => {
+      mediaRecorder.stop();
+      clearInterval(timerInterval);
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+    };
+  </script>
+</body>
+</html>
